@@ -81,7 +81,7 @@ Panics are logged with a symbolized backtrace (`file:line`), because the release
 
 **Reading the log after TaskDeck disappeared:** if the last line is a heartbeat and there is no `exit` or `CRASH` line after it, the process was killed from outside (Task Manager, logoff, or the parent job closing). A crash always leaves a `CRASH` line and a dump.
 
-**Job objects:** a process started from a terminal or tool host inherits that host's job object, and Windows kills everything in the job when the host closes, with no crash report. TaskDeck detects this at startup and restarts itself as a child of the taskbar's Explorer, outside any job. The relaunched copy gets `--detached` and never relaunches again. Pass `--attached` to opt out.
+**Independent of whoever started it:** a process started from a terminal, IDE or tool host dies with it. Closing a terminal tab ends what it launched, and closing a job object kills every process in it, with no crash report either way. Unless Explorer started it (login, Start menu, double-click), TaskDeck restarts itself at startup as a child of the taskbar's Explorer, outside any job. The relaunched copy gets `--detached` and never relaunches again. Pass `--attached` to opt out.
 
 Self-tests (run with `--attached`): `--test-panic`, `--test-hang`, `--test-power`.
 

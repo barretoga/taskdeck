@@ -7,7 +7,7 @@
 //! Runs on its own thread; the UI thread is notified with a posted message.
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::core::Interface;
 use windows::Graphics::Imaging::{
@@ -30,6 +30,8 @@ use crate::render::Cover;
 /// Cover art is decoded at this size (centre-cropped to a square) and scaled when drawn.
 const COVER_PX: u32 = 96;
 const POLL: Duration = Duration::from_millis(1000);
+/// How long one session manager is reused before asking Windows for a new one.
+const MANAGER_REFRESH: Duration = Duration::from_secs(60);
 
 /// A media app TaskDeck can follow.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,6 +123,8 @@ pub fn start(owner: HWND, notify_msg: u32) {
         let notify = || {
             let _ = PostMessageW(HWND(owner as *mut _), notify_msg, WPARAM(0), LPARAM(0));
         };
+        let mut manager: Option<Manager> = None;
+        let mut manager_since = Instant::now();
         let mut chosen_id = String::new();
         let mut last_track = (String::new(), String::new(), String::new());
         let mut cover: Option<Arc<Cover>> = None;
@@ -130,13 +134,17 @@ pub fn start(owner: HWND, notify_msg: u32) {
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
-            // A fresh manager every time: a long-lived one keeps reporting the play
-            // state from when its sessions were first read (a play click then turns
-            // into a second pause). Asking again is cheap and always current.
-            let Ok(manager) = Manager::RequestAsync().and_then(|op| op.get()) else {
-                continue;
-            };            let enabled = ENABLED.lock().map(|e| e.clone()).unwrap_or_default();
-            let picked = pick_session(&manager, &enabled, &chosen_id);
+            // Each new session manager costs memory that Windows never gives back
+            // (~3 KB each), so one is reused. A new one is requested before every
+            // command, so play/pause is decided on the current state (a long-lived
+            // manager can lag behind for some browsers), and once a minute as a safety net.
+            if manager.is_none() || cmd.is_some() || manager_since.elapsed() > MANAGER_REFRESH {
+                manager = Manager::RequestAsync().and_then(|op| op.get()).ok();
+                manager_since = Instant::now();
+            }
+            let Some(manager) = manager.as_ref() else { continue };
+            let enabled = ENABLED.lock().map(|e| e.clone()).unwrap_or_default();
+            let picked = pick_session(manager, &enabled, &chosen_id);
             if let Some((s, id, _)) = &picked {
                 chosen_id = id.clone();
                 if let Some(c) = cmd {

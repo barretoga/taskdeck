@@ -1,4 +1,4 @@
-//! Diagnostics: an activity log, crash reports with minidumps, and a hang watchdog.
+﻿//! Diagnostics: an activity log, crash reports with minidumps, and a hang watchdog.
 //!
 //! Files, next to the exe:
 //! - `taskdeck.log`     activity log (start, exit and why, sleep/resume, screens,
@@ -82,7 +82,34 @@ pub fn in_job() -> bool {
     unsafe { IsProcessInJob(GetCurrentProcess(), HANDLE::default(), &mut r).is_ok() && r.as_bool() }
 }
 
-fn memory_mb() -> (f64, f64) {
+/// Executable name of the process that started this one (lower case), e.g.
+/// "explorer.exe" at login or from Start, "powershell.exe" from a terminal.
+pub fn parent_name() -> Option<String> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut procs = Vec::new();
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                procs.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..len])));
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+        let me = GetCurrentProcessId();
+        let parent = procs.iter().find(|p| p.0 == me)?.1;
+        procs.iter().find(|p| p.0 == parent).map(|p| p.2.to_lowercase())
+    }
+}
+
+/// (working set, private bytes) in MB.
+pub fn memory_mb() -> (f64, f64) {
     let mut c = PROCESS_MEMORY_COUNTERS { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
     unsafe {
         let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb);

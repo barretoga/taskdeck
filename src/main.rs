@@ -85,25 +85,34 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     })
 }
 
-/// A resident taskbar app must not live inside someone else's job object: when a
-/// terminal or tool host that started it closes its job, Windows kills every
-/// process in it, with no crash report. If we were started like that, start a
-/// fresh copy whose parent is the taskbar's Explorer (outside any job; a child
-/// inherits the job of the parent it is created for) and let this one exit.
+/// A resident taskbar app must not depend on whoever started it. Started from a
+/// terminal, IDE or tool host, it dies with them: closing a terminal tab ends the
+/// processes it launched, and closing a job object kills every process in it,
+/// with no crash report either way. So unless Explorer started us (login, Start
+/// menu, double-click), start a fresh copy whose parent is the taskbar's Explorer
+/// (outside any job; a child inherits the job of the parent it is created for)
+/// and let this one exit.
 ///
 /// The copy gets `--detached` and never relaunches again, so this cannot loop.
 /// Pass `--attached` to stay attached on purpose (e.g. while debugging).
 fn relaunch_outside_job() -> bool {
     let args: Vec<String> = std::env::args().collect();
-    if !diag::in_job() || args.iter().any(|a| a == "--attached") {
+    if args.iter().any(|a| a == "--attached") {
+        return false;
+    }
+    let parent = diag::parent_name().unwrap_or_default();
+    let in_job = diag::in_job();
+    if !in_job && parent == "explorer.exe" {
         return false;
     }
     if args.iter().any(|a| a == "--detached") {
-        diag::log("still inside a job after relaunching; staying in this process");
+        diag::log(&format!("relaunched copy still not independent (parent {parent}, in_job={in_job}); staying"));
         return false;
     }
     let r = unsafe { spawn_from_shell() };
-    diag::log(&format!("started inside a job object; relaunched as a child of Explorer: {r:?}"));
+    diag::log(&format!(
+        "started by {parent} (in_job={in_job}); relaunched as a child of Explorer: {r:?}"
+    ));
     r.is_ok()
 }
 
