@@ -36,7 +36,7 @@ To reproduce the screenshots, run `TaskDeck.exe --attached --demo` (or `--demo-l
 
 ## Install
 
-1. Download `TaskDeck-v1.0.0-windows-x64.zip` from the [latest release](https://github.com/barretoga/taskdeck/releases/latest).
+1. Download `TaskDeck-v1.0.1-windows-x64.zip` from the [latest release](https://github.com/barretoga/taskdeck/releases/latest).
 2. Extract it to a folder you will keep, for example `C:\Tools\TaskDeck`. The settings file and logs are created next to the exe.
 3. Run `TaskDeck.exe`. The widget appears in the taskbar, left of the tray.
 4. Right-click the widget and choose **Start with Windows** to launch it at every login.
